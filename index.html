@@ -1,6 +1,6 @@
 <!DOCTYPE html>
-<!-- A frozen copy of Lomb's page My Words (version 0.75.0, December 30, 2026) with made-up example words, to mark and comment on.
-     The page itself is in page/. It is not connected to the app. Comments go to a private inbox. -->
+<!-- A frozen copy of Lomb's page My Words (version 0.75.0), to mark and comment on. The words on it are locked (words.bin):
+     only the full link opens them, its last part is the key and never leaves the browser. Comments go to a private inbox. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -24,9 +24,11 @@ aside h1 { margin: 0; padding: 14px 16px 6px; font-size: 15px; } #list { flex: 1
 .quote { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; } .quote span { background: var(--mark); color: #1d1d1b; border-radius: 3px; padding: 0 3px; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; } .quote small, .state { color: var(--muted); font-size: 12px; }
 #list p { margin: 4px 0; overflow-wrap: anywhere; white-space: pre-wrap; } .row { display: flex; gap: 12px; align-items: baseline; } .link { padding: 2px 0; border: 0; background: none; color: var(--muted); font-size: 12px; text-decoration: underline; } .state { margin-left: auto; } .state.wait { color: var(--accent); }
 aside footer { padding: 12px 16px; border-top: 1px solid var(--line); } aside footer .btn { width: 100%; } aside footer p { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+#locked { position: absolute; inset: 30% 10% auto; margin: 0; font-size: 18px; text-align: center; }
 #ask { position: absolute; z-index: 5; box-shadow: 0 3px 12px #0003; }
 #card { position: absolute; z-index: 6; width: min(320px, calc(100% - 16px)); padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); box-shadow: 0 6px 24px #0003; }
 #card .q { margin: 0 0 8px; max-height: 66px; overflow: hidden; } #card .q span { background: var(--mark); color: #1d1d1b; border-radius: 3px; padding: 0 3px; }
+#whoRow { display: block; margin-bottom: 8px; font-size: 13px; color: var(--muted); } #who, #whoNew { display: block; width: 100%; margin-top: 3px; padding: 7px 10px; border: 1px solid #8a8a84; border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; } #as { margin: 0; padding: 0 16px 8px; color: var(--muted); font-size: 13px; }
 textarea { width: 100%; min-height: 84px; padding: 8px 10px; border: 1px solid #8a8a84; border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; resize: vertical; } #card .row { justify-content: flex-end; margin-top: 8px; }
 @media (max-width: 800px) { main { flex-direction: column; } aside { width: auto; max-height: 38%; border-left: 0; border-top: 1px solid var(--line); } header { flex-wrap: wrap; gap: 2px 12px; } header p { flex-basis: 100%; font-size: 13px; } }
 </style>
@@ -34,27 +36,30 @@ textarea { width: 100%; min-height: 84px; padding: 8px 10px; border: 1px solid #
 <body>
 <header><b>Lomb</b><p id="how"></p></header>
 <main>
-  <div id="frame"><iframe id="page"></iframe>
+  <div id="frame"><iframe id="page"></iframe><p id="locked" hidden></p>
     <button id="ask" class="btn main-btn" hidden></button>
-    <form id="card" hidden><p class="q"></p><textarea id="note" maxlength="1000"></textarea><div class="row"><button type="button" class="btn" id="cancel"></button><button class="btn main-btn" id="save"></button></div></form></div>
-  <aside><h1 id="title"></h1><p id="none"></p><ul id="list"></ul><footer><button class="btn" id="general"></button><p id="private"></p></footer></aside>
+    <form id="card" hidden><p class="q"></p><label id="whoRow"><span id="whoLabel"></span><input id="who" maxlength="40" autocomplete="name"></label><textarea id="note" maxlength="940"></textarea><div class="row"><button type="button" class="btn" id="cancel"></button><button class="btn main-btn" id="save"></button></div></form></div>
+  <aside><h1 id="title"></h1><p id="as" hidden><span id="asName"></span> <button class="link" id="asEdit"></button></p><p id="none"></p><ul id="list"></ul><footer><button class="btn" id="general"></button><p id="private"></p></footer></aside>
 </main>
 <script>
 (() => {
   'use strict';
   // ?inbox=http://127.0.0.1:… only for the tests.
   const test = new URLSearchParams(location.search).get('inbox'), INBOX = /^http:\/\/127\.0\.0\.1:\d+$/.test(test || '') ? test : 'https://lomb-flags.flag-inbox.workers.dev';
-  const KEY = 'lomb-review', TEXT = {
-    en: { how: 'Mark any text with the mouse, like with a <mark>highlighter</mark>, and write what you think. You can click through all the pages.', ask: 'Comment', title: 'Your comments', none: 'Nothing yet. Mark something on the page to start.', general: 'Comment on the whole page', note: 'What’s wrong, or what would you change? You can also leave this empty.', save: 'Save', cancel: 'Cancel', edit: 'Edit', del: 'Delete', sent: 'Sent', wait: 'Not sent yet, trying again', refused: 'Couldn’t be sent', whole: 'Whole page', private: 'Your comments go straight to the people who make Lomb. We don’t store your name or address.', frame: 'My Words with example words' },
-    de: { how: 'Markiere einen beliebigen Text mit der Maus, wie mit einem <mark>Textmarker</mark>, und schreib, was du denkst. Du kannst dich durch alle Seiten klicken.', ask: 'Kommentieren', title: 'Deine Kommentare', none: 'Noch nichts. Markiere etwas auf der Seite, um anzufangen.', general: 'Kommentar zur ganzen Seite', note: 'Was stimmt nicht, was würdest du ändern? Du kannst das Feld auch leer lassen.', save: 'Speichern', cancel: 'Abbrechen', edit: 'Ändern', del: 'Löschen', sent: 'Gesendet', wait: 'Noch nicht gesendet, wird wiederholt', refused: 'Konnte nicht gesendet werden', whole: 'Ganze Seite', private: 'Deine Kommentare gehen direkt an die Leute, die Lomb machen. Name und Adresse speichern wir nicht.', frame: 'Meine Wörter mit Beispielwörtern' },
-    es: { how: 'Marca cualquier texto con el ratón, como con un <mark>rotulador</mark>, y escribe lo que piensas. Puedes hacer clic por todas las páginas.', ask: 'Comentar', title: 'Tus comentarios', none: 'Nada todavía. Marca algo en la página para empezar.', general: 'Comentar la página entera', note: '¿Qué está mal o qué cambiarías? También puedes dejarlo vacío.', save: 'Guardar', cancel: 'Cancelar', edit: 'Editar', del: 'Borrar', sent: 'Enviado', wait: 'Aún sin enviar, se intentará de nuevo', refused: 'No se pudo enviar', whole: 'Página entera', private: 'Tus comentarios llegan directamente a quienes hacen Lomb. No guardamos tu nombre ni tu dirección.', frame: 'Mis palabras con palabras de ejemplo' } };
+  const KEY = 'lomb-review-2', TEXT = {
+    en: { how: 'Mark any text with the mouse, like with a <mark>highlighter</mark>, and write what you think. You can click through all the pages.', ask: 'Comment', title: 'Your comments', none: 'Nothing yet. Mark something on the page to start.', general: 'Comment on the whole page', note: 'What’s wrong, or what would you change? You can also leave this empty.', save: 'Save', cancel: 'Cancel', edit: 'Edit', del: 'Delete', sent: 'Sent', wait: 'Not sent yet, trying again', refused: 'Couldn’t be sent', whole: 'Whole page', who: 'Your name (just once, so we know who wrote it)', as: 'Commenting as', change: 'Change', private: 'Your comments go straight to the people who make Lomb, with the name you type in. No account, no email.', frame: 'My Words', locked: 'This page is locked. Please open the full link you got, up to the last letter.' },
+    de: { how: 'Markiere einen beliebigen Text mit der Maus, wie mit einem <mark>Textmarker</mark>, und schreib, was du denkst. Du kannst dich durch alle Seiten klicken.', ask: 'Kommentieren', title: 'Deine Kommentare', none: 'Noch nichts. Markiere etwas auf der Seite, um anzufangen.', general: 'Kommentar zur ganzen Seite', note: 'Was stimmt nicht, was würdest du ändern? Du kannst das Feld auch leer lassen.', save: 'Speichern', cancel: 'Abbrechen', edit: 'Ändern', del: 'Löschen', sent: 'Gesendet', wait: 'Noch nicht gesendet, wird wiederholt', refused: 'Konnte nicht gesendet werden', whole: 'Ganze Seite', who: 'Dein Name (nur einmal, damit wir wissen, von wem es kommt)', as: 'Du kommentierst als', change: 'Ändern', private: 'Deine Kommentare gehen direkt an die Leute, die Lomb machen, mit dem Namen, den du einträgst. Kein Konto, keine E-Mail.', frame: 'Meine Wörter', locked: 'Diese Seite ist gesperrt. Bitte öffne den ganzen Link, den du bekommen hast, bis zum letzten Zeichen.' },
+    es: { how: 'Marca cualquier texto con el ratón, como con un <mark>rotulador</mark>, y escribe lo que piensas. Puedes hacer clic por todas las páginas.', ask: 'Comentar', title: 'Tus comentarios', none: 'Nada todavía. Marca algo en la página para empezar.', general: 'Comentar la página entera', note: '¿Qué está mal o qué cambiarías? También puedes dejarlo vacío.', save: 'Guardar', cancel: 'Cancelar', edit: 'Editar', del: 'Borrar', sent: 'Enviado', wait: 'Aún sin enviar, se intentará de nuevo', refused: 'No se pudo enviar', whole: 'Página entera', who: 'Tu nombre (solo una vez, para saber quién lo escribió)', as: 'Comentas como', change: 'Cambiar', private: 'Tus comentarios llegan directamente a quienes hacen Lomb, con el nombre que escribas. Sin cuenta ni correo.', frame: 'Mis palabras', locked: 'Esta página está bloqueada. Abre el enlace completo que recibiste, hasta la última letra.' } };
   const lang = (navigator.language || '').slice(0, 2), t = TEXT[lang] || TEXT.en, $ = id => document.getElementById(id);
   document.documentElement.lang = TEXT[lang] ? lang : 'en';
-  $('page').src = 'page/?example' + (new URLSearchParams(location.search).get('lang') === 'de' ? '&lang=de' : '');
   $('how').innerHTML = t.how; $('page').title = t.frame; $('note').placeholder = t.note; $('note').setAttribute('aria-label', t.note);
-  for (const id of ['ask', 'title', 'none', 'general', 'save', 'cancel', 'private']) $(id).textContent = t[id];
+  for (const id of ['ask', 'title', 'none', 'general', 'save', 'cancel', 'private', 'locked']) $(id).textContent = t[id];
 
-  // { id, at, page, title, row, quote, nth, note, state: 'wait' | 'sent' | 'refused' | 'gone' } · gone: deleted here, the inbox doesn't know yet
+  // The name somebody gives himself. No login: it is only asked once and kept in this browser.
+  let me = ''; try { me = (localStorage.getItem('lomb-review-name') || '').slice(0, 40); } catch (e) {}
+  $('whoLabel').textContent = t.who; $('asEdit').textContent = t.change;
+  const showMe = () => { $('as').hidden = !me; $('asName').textContent = t.as + ' ' + me + ' ·'; };
+  // { id, at, by, page, title, row, quote, nth, note, state: 'wait' | 'sent' | 'refused' | 'gone' } · gone: deleted here, the inbox doesn't know yet
   let notes = [];
   try { notes = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
   const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(notes)); } catch (e) {} };
@@ -65,9 +70,9 @@ textarea { width: 100%; min-height: 84px; padding: 8px 10px; border: 1px solid #
   // ---------- sending ----------
   // The inbox keeps only flags on single words: the word of the row, or "review".
   const wordOf = n => (clean(n.row).split(' ').find(w => !/^(der|die|das|el|la|los|las|sich)$/i.test(w)) || 'review').slice(0, 200);
-  const flagOf = n => ({ format: 1, id: n.id, at: n.at, lang: 'de', native: TEXT[lang] ? lang : 'en', word: wordOf(n), where: 'saved',
+  const flagOf = n => ({ format: 1, id: n.id, at: n.at, lang: n.lang || 'de', native: TEXT[lang] ? lang : 'en', word: wordOf(n), where: 'saved',
     shown: { readings: [{ pos: n.page.slice(0, 30), gloss: n.quote.slice(0, 300), base: null, gender: null, local: null }], meaning: n.quote.slice(0, 300), gender: null, level: null, missing: false },
-    reason: 'other', note: n.note || '(marked, no comment)', ext: 'review' });
+    reason: 'other', note: (n.by || '?') + ': ' + (n.note || '(marked, no comment)'), ext: 'review' });
   let sending = false, again = false, timer = 0;
   async function send() {
     if (sending) { again = true; return; }
@@ -91,9 +96,10 @@ textarea { width: 100%; min-height: 84px; padding: 8px 10px; border: 1px solid #
   // ---------- finding a marked text again ----------
   // The page draws its tables anew, so the marks are looked up by their text: in the row they were made in, else anywhere.
   const rowOf = node => { const el = node && (node.nodeType === 1 ? node : node.parentElement), tr = el && el.closest('tr'), own = tr && (tr.classList.contains('fam') ? tr.previousElementSibling : tr); return own && own.querySelector('td.w') || null; };
-  const rowWord = node => { const td = rowOf(node), b = td && (td.querySelector('b, .long') || td); return b ? clean(b.firstChild ? b.textContent : '').slice(0, 80) : ''; };
+  const rowWord = node => { const td = rowOf(node), b = td && (td.querySelector('b, .long') || td); return b ? clean(b.textContent.split('⚑')[0]).slice(0, 80) : ''; };
   const pageOf = () => clean((doc().querySelector('#nav a[aria-current] span') || doc().querySelector('h1') || {}).textContent || '') || 'Lomb';
-  const hashOf = () => win().location.hash || '#saved';
+  const learning = () => (doc().getElementById('lang') || {}).value || 'de';
+  const hashOf = () => win().location.hash || '#words';
   function textOf(root) {                                             // all visible text with one space between words, and where each letter is
     const walk = doc().createTreeWalker(root, 4), at = []; let s = '';
     for (let n; n = walk.nextNode();) {
@@ -119,7 +125,7 @@ textarea { width: 100%; min-height: 84px; padding: 8px 10px; border: 1px solid #
   }
   function paint() {
     const w = win(); if (!w || !w.CSS || !w.CSS.highlights || !w.Highlight) return;
-    const page = hashOf(), found = shownNotes().filter(n => n.quote && n.hash === page).map(find).filter(Boolean);
+    const page = hashOf(), found = shownNotes().filter(n => n.quote && n.hash === page && (n.lang || 'de') === learning()).map(find).filter(Boolean);
     w.CSS.highlights.set('lomb-review', new w.Highlight(...found));
   }
   let soon = 0; const later = () => { clearTimeout(soon); soon = setTimeout(paint, 150); };
@@ -145,7 +151,7 @@ textarea { width: 100%; min-height: 84px; padding: 8px 10px; border: 1px solid #
   function openCard(what, note, box) {
     $('ask').hidden = true; editing = what;
     const q = document.createElement('span'); q.textContent = what.quote || t.whole + ': ' + what.page; $('card').querySelector('.q').replaceChildren(q);
-    $('note').value = note; place($('card'), box); $('note').focus();
+    $('note').value = note; $('who').value = me; $('whoRow').hidden = !!me; place($('card'), box); (me ? $('note') : $('who')).focus();
   }
   const close = () => { $('card').hidden = true; editing = picked = null; const s = doc().getSelection(); if (s) s.removeAllRanges(); };
   const middle = () => { const f = $('frame').getBoundingClientRect(); return { left: f.width / 2 - 160, top: f.height / 3, bottom: f.height / 3 }; };
@@ -153,18 +159,25 @@ textarea { width: 100%; min-height: 84px; padding: 8px 10px; border: 1px solid #
   $('ask').onclick = () => { if (picked) openCard(picked, '', picked.box); };
   $('general').onclick = () => openCard({ page: pageOf(), row: '', quote: '', nth: 0, hash: hashOf() }, '', middle());
   $('cancel').onclick = close;
+  // Another name: for the comments from now on.
+  $('asEdit').onclick = () => { const x = document.createElement('input'); x.value = me; x.maxLength = 40; x.setAttribute('aria-label', t.who); x.id = 'whoNew'; const done = () => { const v = clean(x.value).slice(0, 40); if (v) { me = v; try { localStorage.setItem('lomb-review-name', me); } catch (e) {} } $('asName').hidden = $('asEdit').hidden = false; x.remove(); showMe(); };
+    $('asName').hidden = $('asEdit').hidden = true; $('as').append(x); x.focus(); x.select(); x.onblur = done; x.onkeydown = e => { if (e.key === 'Enter') x.blur(); }; };
   $('card').onsubmit = e => {
     e.preventDefault();
-    const note = $('note').value.trim();
+    const note = $('note').value.trim(), name = clean($('who').value).slice(0, 40);
+    if (!name) { $('whoRow').hidden = false; $('who').focus(); return; }
     if (!editing.quote && !note) { $('note').focus(); return; }
+    if (name !== me) { me = name; try { localStorage.setItem('lomb-review-name', me); } catch (e) {} showMe(); }
     if (editing.id) Object.assign(editing, { note, state: 'wait' });
-    else notes.push({ id: crypto.randomUUID(), at: new Date().toISOString().slice(0, 10), page: editing.page, row: editing.row, quote: editing.quote, nth: editing.nth, hash: editing.hash, note, state: 'wait' });
+    else notes.push({ id: crypto.randomUUID(), at: new Date().toISOString().slice(0, 10), by: me, page: editing.page, row: editing.row, quote: editing.quote, nth: editing.nth, hash: editing.hash, lang: learning(), note, state: 'wait' });
     keep(); close(); draw(); send();
   };
   addEventListener('keydown', e => { if (e.key === 'Escape' && !$('card').hidden) close(); });
 
   // ---------- the list ----------
   function goTo(n) {
+    const sel = doc().getElementById('lang');
+    if (sel && n.lang && sel.value !== n.lang) { sel.value = n.lang; sel.dispatchEvent(new Event('change', { bubbles: true })); }
     if (hashOf() !== n.hash) win().location.hash = n.hash;
     if (!n.quote) return;
     let tries = 0, opened = false;
@@ -183,7 +196,7 @@ textarea { width: 100%; min-height: 84px; padding: 8px 10px; border: 1px solid #
     $('title').textContent = t.title + (shownNotes().length ? ' (' + shownNotes().length + ')' : ''); $('none').hidden = shownNotes().length > 0;
     $('list').replaceChildren(...shownNotes().slice().reverse().map(n => {
       const li = el('li'), q = el('button', 'quote'), row = el('div', 'row'), edit = el('button', 'link', t.edit), del = el('button', 'link', t.del);
-      q.append(el('span', '', n.quote || t.whole), el('br'), el('small', '', n.page + (n.row && n.row !== n.quote ? ' · ' + n.row : ''))); q.onclick = () => goTo(n);
+      q.append(el('span', '', n.quote || t.whole), el('br'), el('small', '', (n.by ? n.by + ' · ' : '') + n.page + (n.row && n.row !== n.quote ? ' · ' + n.row : ''))); q.onclick = () => goTo(n);
       edit.onclick = () => openCard(n, n.note, middle());
       del.onclick = () => { n.state = 'gone'; keep(); draw(); send(); };
       row.append(edit, del, el('span', 'state' + (n.state === 'sent' ? '' : ' wait'), n.state === 'sent' ? t.sent : n.state === 'refused' ? t.refused : t.wait));
@@ -207,8 +220,19 @@ textarea { width: 100%; min-height: 84px; padding: 8px 10px; border: 1px solid #
     new (win().MutationObserver)(later).observe(d.body, { childList: true, subtree: true });
     draw();
   }
-  frame.addEventListener('load', ready); if (doc() && doc().readyState === 'complete' && doc().body.childElementCount) ready();
-  draw(); send();
+  frame.addEventListener('load', () => { if (frame.src) ready(); });
+  // The words are locked with AES-GCM; the key is the part of the link after #.
+  (async () => {
+    try {
+      const raw = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+      const key = await crypto.subtle.importKey('raw', raw(location.hash.slice(1)), 'AES-GCM', false, ['decrypt']);
+      const file = new Uint8Array(await (await fetch('words.bin')).arrayBuffer());
+      const open = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: file.slice(0, 12) }, key, file.slice(12));
+      window.LOMB_DATA = await new Response(new Blob([open]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+      frame.src = 'page/';
+    } catch (e) { $('locked').hidden = false; $('general').disabled = true; }
+  })();
+  showMe(); draw(); send();
 })();
 </script>
 </body>
