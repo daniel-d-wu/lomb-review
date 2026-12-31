@@ -6,6 +6,8 @@
 //   { g: [[word index, "m" | "f" | "n" | "x"]], v: [[word index, …]], p: [{ base, at: [word index, …] }] }
 //   g  nouns and their article, in the hover box's colors (x = only plural)        v  pieces to underline, one list per verb
 //   p  every verb in several pieces with its base word ("sich umziehen"), also those that are not underlined: for ★
+//   k  the words of each kind of verb: s split, r reflexive, p with its preposition, and since v0.76.0 c Konjunktiv II, w passive, b both at once
+// create(…).chains(lang, text, continues) -> the chains of a line, see core/chains.js (since v0.76.0)
 // create(…).bases(lang, words) -> { "ging": "gehen" }: the base word of each word, "tat#n" for the noun, as in the levels message
 // create(…).patterns(lang, text, continues) -> [[kinds, base, [word index, …]]]: what the filter Pattern on My Words finds (since v0.48.0)
 //   kinds  "p" a verb with its preposition, base = "warten auf" (since v0.50.0)
@@ -46,6 +48,8 @@
   const ES_ARTICLE = set('el la los las un una unos unas');
 
   function create(dict, levels = async () => null) {
+    const chainer = g.LombChains && g.LombHelpers ? g.LombChains.create(dict, g.LombHelpers.create(dict)) : null;
+    const chains = async (lang, text, continues) => chainer ? chainer.find(lang, text, continues) : [];
     const known = new Map();                            // "de|Haus|1" -> the noun readings of a word
     const remember = (key, make) => {
       if (!known.has(key)) { if (known.size > 6000) known.clear(); known.set(key, make().catch(() => { known.delete(key); return null; })); }
@@ -63,9 +67,11 @@
       // "Die Fachbereichsleiter": one ladder or several managers. Der and das words on -er, -el, -en are the same in the plural.
       if (r.via === 'compound' && r.uses.length > 1) for (const c of all.filter(c => c.own && !c.plural && !c.bent && /e[rln]$/.test(word) && !c.genders.includes('f'))) all.push({ base: c.base, genders: c.genders, plural: true, bent: false, own: true, same: true });
       if (!all.length && main) all.push({ base: lc(word), genders: [main], plural: true, bent: false, own: true });
+      const first = fx && fx.first && Object.hasOwn(fx.first, lc(word)) ? fx.first[lc(word)] : '';
+      if (/^noun ./.test(first)) for (const c of all) if (c.plural && 'noun ' + c.base === lc(first)) c.usual = true;          // the dictionary puts the plural first (core/dict.js)
       // "das Schöne", "die Kranke", "Groß und Klein": made from an adjective, any gender.
       const adjective = (raw || []).some(u => u[1] === 'adjective' && u[0] === lc(u[0])), counted = list && list.find(word, { noun: true });
-      if (adjective && !main && (new Set(all.flatMap(c => c.genders)).size > 1 || counted && counted.base === lc(counted.base))) return null;
+      if (adjective && !main && (new Set((all.some(c => c.usual) ? all.filter(c => c.usual) : all).flatMap(c => c.genders)).size > 1 || counted && counted.base === lc(counted.base))) return null;
       // "Zwecke": counted as the plural of der Zweck, not as die Zwecke, a rare word of its own.
       const usual = list && list.find(word, { noun: true });
       if (usual && usual.form && usual.source === 'rank' && all.length && all.every(c => c.own && !c.plural) && !(raw || []).some(u => u[1] === 'verb' && u[0] === lc(word) && !u[4])) {      // das Kegeln
@@ -211,7 +217,7 @@
       if (only === 'verbs') return { g: [], v: [], p: (await dict.pairsOf(lang, text, continues)).map(p => ({ base: p.base, at: p.at })) };
       const t = g.LombHeard.tokens(text), at = [...text.matchAll(g.LombHeard.WORD_RE)];
       const near = i => /^\s+$/.test(text.slice(at[i].index + at[i][0].length, at[i + 1].index));      // nothing but a space after word i
-      const [genders, pairs] = await Promise.all([lang === 'de' ? germanGenders(text, t, near) : lang === 'es' ? spanishGenders(text, t, near) : [], dict.pairsOf(lang, text, continues)]);
+      const [genders, pairs, linked] = await Promise.all([lang === 'de' ? germanGenders(text, t, near) : lang === 'es' ? spanishGenders(text, t, near) : [], dict.pairsOf(lang, text, continues), chains(lang, text, continues)]);
       // "warte auf", and "verlasse mich auf" as one: a list that is part of a longer one goes.
       const marked = pairs.filter(p => p.mark), needs = await preps(lang, text, continues, pairs), v = marked.map(p => p.at).concat(needs.map(p => p.at));
       // k: the same words by concept (core/hunters.js): s split verbs (without the pronoun), r reflexive verbs, p verbs with their preposition.
@@ -221,6 +227,7 @@
         if (self) k.r.push(...p.at);
         if (!self || isSplit(lang, t, p.at)) k.s.push(...(self ? pieces(t, p.at) : p.at));
       }
+      for (const c of linked) (k[c.kind] = k[c.kind] || []).push(...c.at);
       return { g: genders, v: v.filter((a, i) => !v.some((b, j) => j !== i && b.length > a.length && a.every(x => b.includes(x)))), k, p: pairs.map(p => ({ base: p.base, at: p.at })) };
     }
 
@@ -276,6 +283,7 @@
         return Object.assign({ g: m.g.map(([i, x]) => [no(i), x]), v: m.v.map(at), p: pairs }, m.k ? { k: Object.fromEntries(Object.entries(m.k).map(([c, l]) => [c, at(l)])) } : {});
       }),
       patterns: without(async (no, ...args) => (await patterns(...args)).map(([kind, name, l]) => [kind, name, l.map(no)])),
+      chains: without(async (no, ...args) => (await chains(...args)).map(c => Object.assign({}, c, { at: c.at.map(no), i: no(c.i), main: no(c.main), ...(c.also >= 0 ? { also: no(c.also) } : {}) }))),
       preps: without(async (no, ...args) => (await preps(...args)).map(p => Object.assign({}, p, { at: p.at.map(no), i: no(p.i) }))),
     };
   }

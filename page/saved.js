@@ -165,9 +165,13 @@
 
   // ---------- the meaning in the user's language ----------
   // r.meanings[<the interface language>], or null: then the English meaning is shown.
-  const localMeaning = r => (r && r.meanings && r.meanings[I.lang] && r.meanings[I.lang].short) ? r.meanings[I.lang] : null;
+  // A meaning in English is only there for a phrase the dictionary didn't know (core/phrase_meaning.js); once it does, the dictionary's is shown.
+  const localMeaning = r => (r && r.meanings && r.meanings[I.lang] && r.meanings[I.lang].short && !(I.lang === 'en' && hasMeaning(r))) ? r.meanings[I.lang] : null;
   // Worth looking for a meaning in language `to`? Also in the language of the word itself: then it is a definition.
   const needsMeaning = (r, to) => !!r && !!to && to !== 'en' && !!r.lang && !!(r.short_gloss || r.gloss) && !(r.meanings && r.meanings[to]);
+  // A saved phrase without a meaning: is one in language `to` worth asking for (core/phrase_meaning.js)? Not in the phrase's own language.
+  const isPhrase = r => !!r && (!!r.phrase || !r.verb && /\S\s+\S/.test(String(r.text || '')));
+  const needsTranslation = (r, to) => isPhrase(r) && isMerged(r) && !hasMeaning(r) && !!to && !!r.lang && String(r.lang).split('-')[0].toLowerCase() !== to && !(r.meanings && r.meanings[to]);
   // Adds one meaning { lang, short, src, full? }. A dictionary's replaces a machine translation, not the other way round.
   function withMeaning(rec, m) {
     const old = rec.meanings || {}, had = old[m.lang];
@@ -226,15 +230,16 @@
 
   // ---------- meanings as they are shown (since v0.75.0, ops/pm/specs/meanings-cleanup.md) ----------
   // A meaning that only says what the word is made from: "gerund of lernen", "synonym of abadía (“…”)". rest: a real meaning after it.
-  const LABEL = /^(?:an? )?(gerund|agent noun|instance noun|verbal noun|nominali[sz]ation|inflection|synonym|feminine equivalent) of ([\p{L}\p{M}-]+)(?: [mfn])?(?:\s*\(.*?(?:\)|$))?(?:\s*[:;,]\s*(.*))?\.?$/u;
-  const labelOf = text => { const m = LABEL.exec(String(text || '').trim()); return m ? { tag: m[1].replace('nominalisation', 'nominalization'), base: m[2], rest: (m[3] || '').trim() } : null; };
+  const LABEL = /^(?:an? )?(gerund|agent noun|instance noun|verbal noun|nominali[sz]ation|inflection|synonym|feminine equivalent) of ([\p{L}\p{M}-]+)(?: [mfn])?(?:\s*\(.*?(?:\)|$))?(?:\s*[:;,]\s*(.*))?\.?$/iu;
+  const labelOf = text => { const m = LABEL.exec(String(text || '').trim()); return m ? { tag: m[1].toLowerCase().replace('nominalisation', 'nominalization'), base: m[2], rest: (m[3] || '').trim() } : null; };
   // One meaning, short: no explanation in brackets (three words or more; "(a ball)" stays), at most four synonyms, about 80 letters, and never
   // cut off: the last part goes instead. '' when nothing whole is left.
   const MANY = 4, WIDE = 80;
   function tidy(text) {
     let x = String(text || '');
     for (let i = 0; i < 3; i++) x = x.replace(/\s*\(([^()]*)\)/g, (all, inside) => /…/.test(inside) || inside.trim().split(/\s+/).length > 2 ? '' : all.replace(/\(/g, '\u0001').replace(/\)/g, '\u0002'));
-    x = x.replace(/\s*[(\[][^()\[\]]*$/, '').replace(/\s+/g, ' ').trim();
+    // Left over: a bracket that is never closed, and one that was never opened ("accompanist”)", since v0.76.0).
+    x = x.replace(/\s*\(.*$/, '').replace(/\s*\[[^\[\]]*$/, '').replace(/[”"]?\)/g, '').replace(/\s+/g, ' ').trim();
     const cut = /…$/.test(x), parts = [];
     for (const p of x.split(/(?<=[,;]) /)) if (parts.length && /\u0001[^\u0002]*$/.test(parts[parts.length - 1])) parts[parts.length - 1] += ' ' + p; else parts.push(p);
     if (cut) parts.pop();
@@ -242,10 +247,23 @@
     while (parts.length > 1 && parts.join(' ').length > WIDE) parts.pop();
     return parts.join(' ').replace(/\u0001/g, '(').replace(/\u0002/g, ')').replace(/[\s.:;,]+$/, '').trim();
   }
+  // No meaning twice (since v0.83.0): a line goes when everything in it already stands in another line ("to wind" next to "to wind, coil"), compared
+  // without to, a, an, the. The fuller line takes the place of the first one. Another note in brackets is another meaning: "wall", "wall (social media)".
+  const piecesIn = x => { const out = []; for (const p of String(x).toLowerCase().split(/[,;]/)) if (out.length && /\([^)]*$/.test(out[out.length - 1])) out[out.length - 1] += ',' + p; else out.push(p); return out.map(p => p.trim().replace(/^(to|an?|the) /, '')).filter(Boolean); };
+  function once(list) {
+    const out = [];
+    for (const text of list) {
+      const p = piecesIn(text), inside = (a, b) => a.length > 0 && a.every(x => b.includes(x));
+      if (out.some(o => inside(p, o.p) || !p.length && o.text.toLowerCase() === text.toLowerCase())) continue;
+      const at = out.findIndex(o => inside(o.p, p));
+      if (at < 0) out.push({ text, p }); else { out[at] = { text, p }; for (let i = out.length - 1; i > at; i--) if (inside(out[i].p, p)) out.splice(i, 1); }
+    }
+    return out.map(o => o.text);
+  }
   // Several, none twice. Are all of them cut off: spare (the short meaning), else the first without its broken end.
   function tidyAll(list, max = 4, spare = '') {
     const all = (list || []).map(x => String(x || '').trim()).filter(Boolean), out = [];
-    for (const x of all.map(tidy)) if (x && !out.some(y => y.toLowerCase() === x.toLowerCase())) out.push(x);
+    out.push(...once(all.map(tidy).filter(Boolean)));
     if (!out.length && spare && !/…/.test(spare)) return tidyAll(spare.split(/;\s+/), max);
     if (!out.length && all.length) { const x = all[0].replace(/\s*\([^()]*\)/g, y => y.trim().split(/\s+/).length > 2 ? '' : y).trim().replace(/\s*…$/, '').replace(/(\s+(a|an|the|of|or|and|to|in|on|for|with|by|from|which|that|who|is|are|as|at))+$/i, '').replace(/[\s.:;,(]+$/, ''); if (x) out.push(x); }
     return out.slice(0, max);
@@ -259,8 +277,7 @@
     const same = I.lang === String(r.lang || '').split('-')[0];      // definitions in the learned language are kept apart by a dot (core/meanings.js, SEP)
     const parts = m ? (m.src === 'mt' || !m.full ? (same ? [m.short] : m.short.split(/;\s+/)) : m.full.split(same ? ' · ' : /;\s+/)) : r.list || String(r.short_gloss || '').split(/;\s+/);
     if (m || !r.list) { const out = tidyAll(parts); return out.length ? out : null; }
-    const out = [];
-    for (const p of parts.map(x => String(x).trim()).filter(Boolean)) if (!out.some(x => x.toLowerCase() === p.toLowerCase())) out.push(p);
+    const out = once(parts.map(x => String(x).trim()).filter(Boolean));
     return out.length ? out.slice(0, 4) : null;
   }
   // The same as text: what a My Words row shows, for the CSV and a flag.
@@ -481,6 +498,7 @@
       formTag: formOf ? p.tag || null : null,
       short: p.gloss || '',
       needs: off.needs || null,                  // "Needs: auf + accusative", for the box only (core/preps.js); never saved
+      chain: off.chain || null,                  // "must be …" and what looks almost the same, for the box only (core/chains.js); never saved
       here: off.here || null,                    // "will do", for the box only (core/helpers.js); never saved
     };
   }
@@ -509,5 +527,5 @@
       res.found && res.uses ? partFields(res.uses[0]) : {});   // compounds: parts, and the meaning made of them
   }
 
-  g.LombSaved = { labelOf, tidy, tidyAll, occId, infoOf, rowOf, keyOf, pairName, plainVerb, flagWord, piecesOf, fromOffline, fieldsOf, localMeaning, needsMeaning, withMeaning, hoverText, isLiteral, partsLine, partsFull, partFields, partsUpdate, meaningHtml, meaningList, meaningText, listKey, bulletsHtml, needsParts, fillParts, recheckCompounds, needsFill, nounFields, nounParts, nounHtml, articleOf, elWithF, needsGender, fillGenders, SAVED_SCHEMA, savedForm, savedKey, isMerged, occurrenceOf, hasOccurrence, upsertSaved, mergeSaved, migrateSaved, savedMeaning, formNote, formTag: tag, formName, formNoteHtml, formNoteBold };
+  g.LombSaved = { labelOf, tidy, once, tidyAll, occId, infoOf, rowOf, keyOf, pairName, plainVerb, flagWord, piecesOf, fromOffline, fieldsOf, localMeaning, needsMeaning, isPhrase, needsTranslation, withMeaning, hoverText, isLiteral, partsLine, partsFull, partFields, partsUpdate, meaningHtml, meaningList, meaningText, listKey, bulletsHtml, needsParts, fillParts, recheckCompounds, needsFill, nounFields, nounParts, nounHtml, articleOf, elWithF, needsGender, fillGenders, SAVED_SCHEMA, savedForm, savedKey, isMerged, occurrenceOf, hasOccurrence, upsertSaved, mergeSaved, migrateSaved, savedMeaning, formNote, formTag: tag, formName, formNoteHtml, formNoteBold };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

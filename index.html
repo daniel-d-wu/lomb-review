@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- A frozen copy of Lomb's page My Words (version 0.75.0), to mark and comment on. The words on it are locked (words.bin):
+<!-- A frozen copy of Lomb's page My Words (version 0.83.0), to mark and comment on. The words on it are locked (words.bin):
      only the full link opens them, its last part is the key and never leaves the browser. Comments go to a private inbox. -->
 <html lang="en">
 <head>
@@ -183,7 +183,7 @@ textarea { width: 100%; min-height: 84px; padding: 8px 10px; border: 1px solid #
     let tries = 0, opened = false;
     const go = () => {
       const r = hashOf() === n.hash && find(n);
-      if (r) { r.startContainer.parentElement.scrollIntoView({ block: 'center' }); paint(); return; }
+      if (r) { r.startContainer.parentElement.scrollIntoView({ block: 'center', inline: 'nearest' }); for (let x = r.startContainer.parentElement; x; x = x.parentElement) x.scrollLeft = 0; paint(); return; }
       // Marked inside an opened word: open it again.
       const tr = n.row && !opened && tries > 1 && [...doc().querySelectorAll('tbody tr:not(.fam)')].find(x => rowWord(x) === n.row), b = tr && tr.querySelector('[data-open]');
       if (b) { opened = true; b.click(); }

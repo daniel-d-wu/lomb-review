@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Learn with Subtitles — My Words</title>
-<meta name="robots" content="noindex">
 <script>
 // Light or dark (since v0.69.0): like the computer, or as chosen on Settings. Before the styles, so that a dark page never starts white.
 // Kept in this browser only: not a saved word, so not in the export and not on other computers. The styles follow data-dark on <html>.
@@ -111,6 +111,7 @@
       <button class="btn" id="reset" data-i18n-title="d.newestTip" data-i18n="d.newest" hidden></button>
     </div>
 
+    <p class="note" id="phraseNote" hidden><span data-i18n="d.phraseSent"></span> <button type="button" class="del" id="phraseNoteX" data-i18n-title="box.close" data-i18n-aria="box.close">✕</button></p>
     <p class="note" id="english" hidden></p>
     <p class="note" id="patNote" role="status" hidden></p>
     <div class="wrap" id="tblWrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
@@ -323,7 +324,7 @@
     phrases: ['d.tabPhrases', 'd.sPhrases', 'd.phrasesSub', 'M4 4h16v13H9l-5 4z'],
     stats: ['d.navStats', '', 'd.statsSub', 'M5 20v-8M12 20V4M19 20v-5'],
     levels: ['d.howLevels', '', '', 'M3 20h5v-5h5v-5h5V5h3'],
-    exams: ['d.examWords', '', '', 'M9 3h6v4H9zM9 5H5v16h14V5h-4M9 14l2 2 4-4'],             // not a page of its own: the part about exam words of the levels page
+    exams: ['d.examWords', '', '', 'M9 3h6v4H9zM9 5H5v16h14V5h-4M9 14l2 2 4-4'],             // where A1, A2 and B1 come from; in the place of the levels page, only with the exam data
     modes: ['d.modes', '', 'd.modesSub', 'M3 7h18M3 17h18M8 4v6M16 14v6'],
     settings: ['d.settings', '', 'd.settingsSub', 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4v6M8 14v6'],
   };
@@ -424,15 +425,15 @@
     const on = V.tab !== 'suggested' && !patternOn() && Object.keys(V.filter).map(filterText), q = V.tab === 'suggested' ? '' : V.q.trim();
     $('csvInfo').textContent = V.tab === 'suggested' ? t('d.setCsvKnown') : t('d.setCsvList', { list: [t(NAV[V.tab][0]), ...(on || []), ...(q ? [t('d.setCsvSearch', { text: q })] : [])].join(' · ') });
   }
-  let examAsked = false, toExams = false;                 // toExams: "Exam words" was clicked, the page still has to go there
+  let examAsked = false, toExams = false;                 // toExams: "Exam words" was clicked, its heading still has to get the focus
   let covLang = null;                // whose coverage the levels page shows, once picked there; else the language being learned
   function drawLevelsPage() {
     const lang = covLang || (LombMyLevel.canLearn(V.lang) ? V.lang : 'de');
     LombMyLevel.set(myLevel);
-    $('pageLevels').innerHTML = LombLevelsPage.html({ learning: lang, mine: LombMyLevel.myLevelFor(lang), yours: LombMyLevel.canLearn(V.lang) && LombMyLevel.choiceFor(V.lang) ? yourLevelHtml() : '', exam: examLangs.has('de') });
+    const exams = here() === 'exams';
+    $('pageLevels').innerHTML = exams ? LombLevelsPage.examHtml() : LombLevelsPage.html({ learning: lang, mine: LombMyLevel.myLevelFor(lang), yours: LombMyLevel.canLearn(V.lang) && LombMyLevel.choiceFor(V.lang) ? yourLevelHtml() : '' });
     if (hasExam && !examAsked) { examAsked = true; tell({ __lomb: 'exams', lang: 'de', words: ['Haus'] }); }     // is the exam list there? The answer: examTags
-    const part = $('exams');
-    if (toExams && part) { toExams = false; part.scrollIntoView(); part.querySelector('h2').focus({ preventScroll: true }); }
+    if (toExams && exams) { toExams = false; scrollTo(0, 0); $('pageLevels').querySelector('h1').focus({ preventScroll: true }); }
   }
   $('pageLevels').addEventListener('click', e => {
     const b = e.target.closest('[data-cov]');
@@ -518,9 +519,9 @@
   function loadLists(lang) {
     if (!LISTED.has(lang) || asked.has(lang)) return;
     asked.add(lang);
-    const get = (url, done) => fetch(url).then(r => r.ok ? r.json() : null).then(j => { if (j) { done(j); if (D && V.lang === lang) { showLevels(); render(); } } else listsFailed.add(lang); })
+    const get = (url, done) => fetch(url).then(r => r.ok ? r.json() : null).then(j => { if (j) afterPress(() => { done(j); if (D && V.lang === lang) { showLevels(); render(); } }); else listsFailed.add(lang); })
       .catch(() => listsFailed.add(lang));              // opened as a local file: no levels, and All words without articles
-    get('data/bar_' + lang + '.json', j => { barData[lang] = { verbs: j.verbs, same: new Set(j.same) }; });
+    get('data/bar_' + lang + '.json', j => { barData[lang] = { verbs: j.verbs, same: new Set(j.same), pl: j.pl, first: j.first, other: new Set(j.other) }; });
     if (lang === 'es') {
       get('data/genders_es.json', j => { genders.es = j.words; });
       get('data/preps_es.json', j => { preps.es = j.words; });
@@ -611,7 +612,7 @@
 
   // A saved phrase (more than one word) or a saved word: each has its own tab.
   // "ziehe mich um" is one word, a verb with its pieces (s.verb, since v0.44.0).
-  const isPhrase = s => !!s.phrase || (!s.verb && /\S\s+\S/.test(String(s.text || '')));
+  const isPhrase = LombSaved.isPhrase;
 
   const SUG_PAGE = 10;               // Suggested words: videos shown at first, and added by "More videos"
   let D = null;                     // computed data
@@ -886,7 +887,7 @@
   function askLost() {
     clearTimeout(open.timer); open.waits.clear();
     open.failed = ++open.tries > 1;
-    if (D && (V.open || !open.failed)) render();
+    if (D && (V.open || !open.failed)) afterPress(render);
   }
   // Another copy of the extension's script answers now: whatever the old one still had to answer is gone.
   function newCopy(copy) {
@@ -964,9 +965,13 @@
       }
       if (V.tab === 'saved') {
         const gender = genders[V.lang]?.[base]?.replace?.('?', '') || (base === first && r.gender) || '';
-        const noun = own.noun === true || V.lang === 'es' && /^[mf]p?$/.test(gender);
+        // Spanish has no capitals: a noun if it was saved as one, or if the word can be nothing else ("?" = it can: comer, bonito).
+        const asNoun = base === first && !r.verb && (r.group || [r]).some(s => (savedNoun(s) || {}).gender), code = genders[V.lang]?.[base];
+        const noun = own.noun === true || V.lang === 'es' && (asNoun || typeof code === 'string' && /^[mf]+p?$/.test(code));
+        // "modern", "militar": also a verb in the dictionary. Only if it was saved or heard as one.
+        const really = !barData[V.lang]?.other.has(base) || !!r.verb || forms.some(w => !w.lower.startsWith(base) && (verbMap.get(w.key) || []).includes(base));
         const split = r.verb && V.lang === 'de' && r.words?.length > 1 && r.verb === LombFamily.plain(base) && r.verb.startsWith(r.words.at(-1)) ? ' … ' + r.words.at(-1) : '';
-        if (noun || isVerb || verb) bar = LombBar.create(V.lang, base, noun ? gender || '?' : '', noun ? pluralForms(base) : [], barData[V.lang], split);
+        if (noun || (isVerb || verb) && really) bar = LombBar.create(V.lang, base, noun ? gender.replace('p', '') || '?' : '', noun ? pluralForms(base, true) : [], barData[V.lang], split, genders[V.lang]);
       }
       return LombFamily.collect({ bar, lang: V.lang, base, noun: own.noun, refs, baseOf: (w, n) => kind(w) ? baseIn(V.lang, w, n) : null, marksOf: l => linePairs.get(lineKey(V.lang, l)) || (lineMarks.get(lineKey(V.lang, l)) || {}).p });
     };
@@ -983,7 +988,7 @@
       const i = s.line?.hits?.[0] ?? words.indexOf(s.text.toLowerCase());
       if (i >= 0) {
         const offset = [...s.line.text.matchAll(LombHeard.WORD_RE)][i]?.index;
-        s.text = bar.hit(s.text, words, [i], false, s.line.text.slice(0, offset));
+        s.text = bar.hit(s.text, words, [i], false, s.line.text.slice(0, offset), s.line.text);
         s.line.hits = [i];
       }
     }
@@ -1008,15 +1013,15 @@
     return out;
   }
   const pluralOf = new Map();                                                              // language -> base -> its plural forms, from the list of genders
-  function pluralForms(base) {
+  function pluralForms(base, all) {                                                        // all: also the ones not heard yet
     if (!genders[V.lang]) return [];
     if (!pluralOf.has(V.lang)) {
-      const all = new Map();
-      for (const [k, v] of Object.entries(genders[V.lang])) { const m = String(v).match(/\+([^?]+)/); if (m) { const b = m[1].toLowerCase(); (all.get(b) || all.set(b, []).get(b)).push(k); } }
-      pluralOf.set(V.lang, all);
+      const list = new Map();
+      for (const [k, v] of Object.entries(genders[V.lang])) { const m = String(v).match(/\+([^?]+)/); if (m) { const b = m[1].toLowerCase(); (list.get(b) || list.set(b, []).get(b)).push(k); } }
+      pluralOf.set(V.lang, list);
     }
     const own = LombFamily.plurals(base, pluralOf.get(V.lang).get(base) || []);
-    return own.length < 2 ? own : own.filter(k => D.byKey.has(V.lang + '|' + k));           // more than one ("Banken", "Bänke"): the ones the user heard
+    return own.length < 2 || all ? own : own.filter(k => D.byKey.has(V.lang + '|' + k));           // more than one ("Banken", "Bänke"): the ones the user heard
   }
   function grammarOf(f) {
     if (V.lang === 'de' && VERB_END.has(f.base) && f.noun !== true) return [t('open.verbEnd')];
@@ -1272,6 +1277,7 @@
     $('patNote').hidden = true;
     $('tblWrap').hidden = sugTab; $('sug').hidden = !sugTab; $('find').hidden = sugTab;
     if (V.tab !== 'phrases') askExams();
+    drawPhraseNote();
     if (V.tab === 'saved') askMeans();
     if (sugTab) {
       for (const id of ['reset', 'english', 'more']) $(id).hidden = true;
@@ -1317,6 +1323,19 @@
       showCount(V.tab === 'phrases' ? 'd.nPhrases' : 'd.sugWords', r.length);
     }
   }
+
+  // Saved phrases (since v0.81.0): Lomb translates the ones the dictionary doesn't know, and says so once. Asked once for each language while the page is open.
+  let translatesPhrases = false;
+  const phrasesAsked = new Set(), NOTE_SEEN = 'lomb-phrase-note';
+  function drawPhraseNote() {
+    const on = V.tab === 'phrases' && translatesPhrases && source && source.key === 'd.live' && LombMyLevel.canLearn(V.lang) && V.lang !== LombI18n.lang;
+    $('phraseNote').hidden = !on || remembered(NOTE_SEEN) === '1';
+    const pair = V.lang + '|' + LombI18n.lang;
+    if (!on || phrasesAsked.has(pair)) return;
+    phrasesAsked.add(pair);
+    tell({ __lomb: 'phrases', lang: V.lang });
+  }
+  $('phraseNoteX').onclick = () => { keep(NOTE_SEEN, '1'); $('phraseNote').hidden = true; };
 
   // ---------- Suggested words (ops/pm/specs/chill-mode-and-suggested-words.md, since v0.28.0) ----------
   // Picked by core/suggest.js from the viewings (not Hunt ones), the saved words and the answers kept by the extension
@@ -1577,7 +1596,7 @@
     fromHash(); filterOpen = null;
     if (D && wantLang && D.langs.includes(wantLang)) { V.lang = wantLang; wantLang = null; langSet = true; showTexts(); }
     else { showView(); if (D && V.view === 'words') render(); }
-    if (here() !== from && !toMarks && (!V.exams || toExams)) scrollTo(0, 0);
+    if (here() !== from && !toMarks) scrollTo(0, 0);
   });
 
   // from: { key, vars } of the text that says where the data came from.
@@ -1737,19 +1756,20 @@
 
   // The extension's bridge script answers with the records kept in Chrome (this page sends nothing anywhere).
   // Between pressing a button and letting go nothing is drawn anew: the button would be gone, and the click with it (since v0.53.2).
-  // What the extension says in that moment waits until the click is through.
+  // What the extension says in that moment waits until the click is through, and so do this page's own lists (since v0.77.0).
   let pressing = 0;
   const waiting = [];
   addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('main button, main a')) { clearTimeout(pressing); pressing = setTimeout(letGo, 5000); } }, true);
   for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, () => { if (pressing) { clearTimeout(pressing); pressing = setTimeout(letGo, 100); } }, true);
-  function letGo() { pressing = 0; for (const e of waiting.splice(0)) heard(e); }
+  function letGo() { pressing = 0; for (const f of waiting.splice(0)) f(); }
+  function afterPress(f) { if (pressing) waiting.push(f); else f(); }
   let live = false, translator = '';                  // translator: "missing" = Chrome's translator is not downloaded for this language
   window.addEventListener('message', e => {
     if (EXAMPLE || e.source !== window || !e.data) return;
     receive(e);
   });
   function receive(e) {
-    if (pressing) waiting.push(e); else heard(e);
+    afterPress(() => heard(e));
   }
   // Storage changes normally bring a fresh snapshot after 150 ms.
   function verifyReport(id, present) {
@@ -1892,6 +1912,7 @@
     canRemoveLanguage = e.data.canRemoveLanguage === true;
     canEdit = !!e.data.canEdit;       // older extensions don't support deleting from here
     canAnswer = !!e.data.canAnswer;   // nor answering Suggested words (before v0.28.0)
+    translatesPhrases = !!e.data.translatesPhrases;   // nor translating saved phrases (before v0.81.0)
     canReport = !!e.data.canReport;   // nor word reports (before v0.29.0)
     hasExam = !!e.data.hasExam;       // nor exam tags (before v0.30.0)
     reports = e.data.reports && e.data.reports.map && typeof e.data.reports.map === 'object' ? e.data.reports.map : {};

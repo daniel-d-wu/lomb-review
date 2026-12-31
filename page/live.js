@@ -34,7 +34,8 @@
     if (m.type === 'meaningLines') return { lists: (await known('lists', m.words, x => m.lang + '|' + JSON.stringify(x), async lost => (await cap(Object.assign({}, m, { words: lost }))).lists)).map(x => x || null) };
     if (m.type === 'dict') return (await known('dict', [m], x => [x.lang, x.word, x.line, x.at].join('|'), async () => [await cap(m)]))[0] || { found: false };
     if (m.type === 'report') return reports(m);
-    if (m.type === 'exams') return { has: false, tags: [] };
+    if (m.type === 'exams') { if (m.lang !== 'de') return { has: false, tags: [] }; const got = await known('exams', m.words, w => w, async lost => { const t = new Map((await cap(Object.assign({}, m, { words: lost }))).tags); return lost.map(w => t.get(w) || null); }); return { has: true, tags: m.words.map((w, i) => [w, got[i]]).filter(x => x[1]) }; }
+    if (m.type === 'exam') return { exam: T.exams[m.word] || null };
     if (m.type === 'fillGenders' || m.type === 'fillMeanings' || m.type === 'flagAnswer') return { ok: true };
     return null;
   }
